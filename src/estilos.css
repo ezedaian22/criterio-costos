@@ -68,6 +68,8 @@ tr:hover td{background:var(--surface2)}
 .estacion-card{width:150px;height:150px;border-radius:16px;border:1.5px solid var(--border);background:var(--surface);box-shadow:var(--shadow);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:40px;transition:all 0.15s;font-family:inherit}
 .estacion-card:hover{border-color:var(--azul);transform:translateY(-2px)}
 .estacion-card div{font-size:15px;font-weight:700;color:var(--text1)}
+.login-caja{width:100%;max-width:340px;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;box-shadow:var(--shadow)}
+.login-error{background:var(--rojo-bg);color:var(--rojo);border:1px solid #fecaca;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px}
 .tag{display:inline-flex;align-items:center;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600}
 .tag-azul{background:var(--azul-bg);color:var(--azul)}
 @media(max-width:780px){.detalle-grid{grid-template-columns:1fr}}

@@ -6,8 +6,24 @@ import { ListaPreciosPage } from './paginas/ListaPrecios.jsx'
 import { PreciosPage } from './paginas/Precios.jsx'
 import { ComparadorPage } from './paginas/Comparador.jsx'
 import { ConfigPage } from './paginas/Config.jsx'
+import { Login } from './paginas/Login.jsx'
 
 export default function App(){
+  // Sesión: undefined = todavía averiguando, null = sin entrar, objeto = adentro.
+  const[sesion,setSesion]=useState(undefined)
+
+  useEffect(()=>{
+    sb.auth.getSession().then(({data})=>setSesion(data.session??null))
+    const{data:sub}=sb.auth.onAuthStateChange((_evento,s)=>setSesion(s??null))
+    return()=>sub.subscription.unsubscribe()
+  },[])
+
+  if(sesion===undefined)return <div className="loading">⏳ Cargando...</div>
+  if(sesion===null)return <Login/>
+  return <AppInterna alSalir={()=>sb.auth.signOut()}/>
+}
+
+function AppInterna({alSalir}){
   const[pantalla,setPantalla]=useState('caratula')
   const[estacion,setEstacion]=useState(null)
   const[tab,setTab]=useState('articulos')
@@ -135,6 +151,7 @@ export default function App(){
               <div style={{borderTop:'1px solid var(--border)',marginTop:6,paddingTop:6}}>
                 <div onClick={()=>{setMCambiar(false);setMTemp(true)}} style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',color:'var(--azul)',fontWeight:600,fontSize:14}}>+ Nueva temporada</div>
                 <div onClick={()=>{setMCambiar(false);setPantalla('caratula')}} style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',color:'var(--text2)',fontSize:14}}>↩ Cambiar estación</div>
+                <div onClick={()=>{setMCambiar(false);alSalir()}} style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',color:'var(--rojo)',fontSize:14}}>🚪 Cerrar sesión</div>
               </div>
             </div>
           )}
