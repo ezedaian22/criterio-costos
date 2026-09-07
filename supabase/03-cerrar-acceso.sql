@@ -3,7 +3,7 @@
 --
 --  Hoy cualquiera con el enlace puede leer y borrar todos los costos, porque
 --  las políticas permiten entrar sin credenciales. Esto exige haber iniciado
---  sesión para cualquier operación sobre las nueve tablas del esquema.
+--  sesión para cualquier operación sobre las diez tablas del esquema.
 --
 --  ORDEN IMPORTANTE
 --  1. Crear el usuario primero:  Authentication -> Users -> Add user
@@ -26,7 +26,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['temporadas','config','articulos',
                            'precios_tela','precios_avios','precios_perchas',
-                           'articulo_telas','articulo_avios','articulo_percha']
+                           'articulo_telas','articulo_avios','articulo_percha','backups_log']
   LOOP
     EXECUTE format('ALTER TABLE costos.%I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;
@@ -65,7 +65,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['temporadas','config','articulos',
                            'precios_tela','precios_avios','precios_perchas',
-                           'articulo_telas','articulo_avios','articulo_percha']
+                           'articulo_telas','articulo_avios','articulo_percha','backups_log']
   LOOP
     EXECUTE format(
       'CREATE POLICY solo_con_sesion ON costos.%I
@@ -96,14 +96,14 @@ BEGIN
   SELECT count(*) INTO n_anon  FROM pg_policies
    WHERE schemaname = 'costos' AND 'anon' = ANY(roles);
 
-  IF n_total <> 9 THEN
-    RAISE EXCEPTION 'CANCELADO: quedaron % politicas en vez de 9.', n_total;
+  IF n_total <> 10 THEN
+    RAISE EXCEPTION 'CANCELADO: quedaron % politicas en vez de 10.', n_total;
   END IF;
   IF n_anon > 0 THEN
     RAISE EXCEPTION 'CANCELADO: % politica(s) siguen dando acceso sin sesion.', n_anon;
   END IF;
 
-  RAISE NOTICE 'Listo: las 9 tablas exigen sesion. El acceso publico quedo cerrado.';
+  RAISE NOTICE 'Listo: las 10 tablas exigen sesion. El acceso publico quedo cerrado.';
 END $$;
 
 COMMIT;
@@ -120,7 +120,7 @@ COMMIT;
 -- BEGIN
 --   FOREACH t IN ARRAY ARRAY['temporadas','config','articulos',
 --                            'precios_tela','precios_avios','precios_perchas',
---                            'articulo_telas','articulo_avios','articulo_percha']
+--                            'articulo_telas','articulo_avios','articulo_percha','backups_log']
 --   LOOP
 --     EXECUTE format('DROP POLICY IF EXISTS solo_con_sesion ON costos.%I', t);
 --     EXECUTE format('CREATE POLICY abierta ON costos.%I FOR ALL TO anon, authenticated
