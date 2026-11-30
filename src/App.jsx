@@ -118,6 +118,10 @@ function Pantallas(){
     const c=await getConfig(t.id)
     setTemporada(t)
     setConfig(c)
+    // El selector de arriba muestra temporadas de las dos estaciones: al pasar
+    // de Verano a un Invierno, la estación también cambia. "+ Nueva temporada"
+    // la usa para sugerir el nombre y para saber de cuáles se puede clonar.
+    setEstacion(detectarEstacion(t.nombre))
     setPantalla('app')
     setMCambiar(false)
     setMTemp(false)
@@ -208,11 +212,19 @@ function Pantallas(){
           {mCambiar&&(
             <div style={{position:'absolute',right:0,top:'calc(100% + 8px)',background:'var(--surface)',border:'1px solid var(--border)',borderRadius:10,boxShadow:'0 4px 20px rgba(0,0,0,0.12)',minWidth:230,zIndex:200,padding:8}}>
               <div style={{fontSize:11,fontWeight:700,color:'var(--text3)',textTransform:'uppercase',padding:'4px 10px 8px'}}>
-                {estacion==='invierno'?'❄️ Temporadas de Invierno':'☀️ Temporadas de Verano'}
+                Temporadas
               </div>
-              {temporadas.filter(t=>detectarEstacion(t.nombre)===estacion).map(t=>(
+              {/* Todas, de las dos estaciones, la última creada arriba: se va
+                  armando sola como una línea de tiempo (Invierno 2027, Verano
+                  2026, Invierno 2026...). Antes mostraba solo las de la estación
+                  en la que se estaba parado. */}
+              {[...temporadas].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(t=>(
                 <div key={t.id} onClick={()=>elegirTemporada(t)}
-                  style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',fontWeight:t.id===temporada?.id?700:400,background:t.id===temporada?.id?'var(--azul-bg)':'transparent',color:t.id===temporada?.id?'var(--azul)':'var(--text1)',fontSize:14}}>{t.nombre}</div>
+                  style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',fontWeight:t.id===temporada?.id?700:400,background:t.id===temporada?.id?'var(--azul-bg)':'transparent',color:t.id===temporada?.id?'var(--azul)':'var(--text1)',fontSize:14,display:'flex',alignItems:'center',gap:8}}>
+                  <span style={{fontSize:13}}>{detectarEstacion(t.nombre)==='invierno'?'❄️':detectarEstacion(t.nombre)==='verano'?'☀️':'📅'}</span>
+                  <span style={{flex:1}}>{t.nombre}</span>
+                  {t.cerrada&&<span title="Cerrada" style={{fontSize:12}}>🔒</span>}
+                </div>
               ))}
               <div style={{borderTop:'1px solid var(--border)',marginTop:6,paddingTop:6}}>
                 <div onClick={()=>{setMCambiar(false);setMTemp(true)}} style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',color:'var(--azul)',fontWeight:600,fontSize:14}}>+ Nueva temporada</div>
