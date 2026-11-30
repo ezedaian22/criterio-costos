@@ -4,7 +4,7 @@ import { ModalNuevoArt } from '../componentes.jsx'
 import { ArticuloDetalle } from './ArticuloDetalle.jsx'
 import { avisar } from '../lib/dialogos.jsx'
 
-export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoListo,onTemporadaCambio}){
+export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoListo,onTemporadaCambio,onRecotizar}){
   const[articulos,setArticulos]=useState([])
   const[loading,setLoading]=useState(true)
   const[busqueda,setBusqueda]=useState('')
@@ -272,8 +272,10 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
       </div>
 
       {!loading&&faltantes&&faltantes.total>0&&(
-        <div style={{marginBottom:16,padding:'10px 14px',border:'1.5px solid var(--azul)',borderRadius:10,
-          background:'var(--azul-bg)',display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        // Se toca y abre la pantalla de Recotizar, con todo lo pendiente junto
+        <div onClick={onRecotizar} role="button" title="Ver todo lo que falta y recotizarlo"
+          style={{marginBottom:16,padding:'10px 14px',border:'1.5px solid var(--azul)',borderRadius:10,
+          background:'var(--azul-bg)',display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',cursor:onRecotizar?'pointer':'default'}}>
           <span style={{fontSize:16}}>🧾</span>
           <span style={{fontWeight:700,fontSize:14,color:'var(--azul)'}}>Falta recotizar en {temporada.nombre}</span>
           <span style={{fontSize:13,color:'var(--text2)'}}>
@@ -285,6 +287,7 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
               faltantes.corte&&'el corte',
             ].filter(Boolean).join(' · ')}
           </span>
+          {onRecotizar&&<span style={{marginLeft:'auto',fontWeight:700,fontSize:13,color:'var(--azul)'}}>Recotizar →</span>}
         </div>
       )}
 

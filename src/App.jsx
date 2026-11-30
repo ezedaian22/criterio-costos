@@ -6,6 +6,7 @@ import { ArticulosPage } from './paginas/Articulos.jsx'
 import { ListaPreciosPage } from './paginas/ListaPrecios.jsx'
 import { PreciosPage } from './paginas/Precios.jsx'
 import { ConfeccionPage } from './paginas/Confeccion.jsx'
+import { RecotizarPage } from './paginas/Recotizar.jsx'
 import { ComparadorPage } from './paginas/Comparador.jsx'
 import { ConfigPage } from './paginas/Config.jsx'
 
@@ -242,12 +243,13 @@ function Pantallas(){
           último código y si estaba cerrada— y "Guardar" los escribía en la nueva. */}
       {!temporada?<div className="empty"><div className="empty-title">Sin temporadas</div></div>
         :<React.Fragment key={temporada.id}>{
-        tab==='articulos'?<ArticulosPage temporada={temporada} config={config} todasTemporadas={temporadas} pedido={pedido} onPedidoListo={()=>setPedido(null)} onTemporadaCambio={refrescarTemporadas}/>
+        tab==='articulos'?<ArticulosPage temporada={temporada} config={config} todasTemporadas={temporadas} pedido={pedido} onPedidoListo={()=>setPedido(null)} onTemporadaCambio={refrescarTemporadas} onRecotizar={()=>setTab('recotizar')}/>
         :tab==='lista'?<ListaPreciosPage temporada={temporada} config={config}/>
         :tab==='telas'?<PreciosPage tipo="precios_tela" titulo="Precios de Telas" icono="🧵" temporada={temporada}/>
         :tab==='avios'?<PreciosPage tipo="precios_avios" titulo="Precios de Avíos" icono="🪡" temporada={temporada}/>
         :tab==='perchas'?<PreciosPage tipo="precios_perchas" titulo="Precios de Perchas" icono="🧲" temporada={temporada}/>
         :tab==='confeccion'?<ConfeccionPage temporada={temporada}/>
+        :tab==='recotizar'?<RecotizarPage temporada={temporada} onConfig={setConfig} onVolver={()=>setTab('articulos')}/>
         :tab==='comparar'?<ComparadorPage temporada={temporada} config={config} todasTemporadas={temporadas}/>
         :<ConfigPage temporada={temporada} config={config} onSave={setConfig} temporadas={temporadas} onTemporadas={ts=>{setTemporadas(ts)}} onTemporadaCambio={refrescarTemporadas}/>
       }</React.Fragment>}
