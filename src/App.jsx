@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { sb, getTemporadas, getConfig, porCodigo, detectarEstacion } from './lib/nucleo.js'
 import { BuscadorFijo, ModalNuevaTemp } from './componentes.jsx'
+import { Dialogos } from './lib/dialogos.jsx'
 import { ArticulosPage } from './paginas/Articulos.jsx'
 import { ListaPreciosPage } from './paginas/ListaPrecios.jsx'
 import { PreciosPage } from './paginas/Precios.jsx'
+import { ConfeccionPage } from './paginas/Confeccion.jsx'
+import { RecotizarPage } from './paginas/Recotizar.jsx'
 import { ComparadorPage } from './paginas/Comparador.jsx'
 import { ConfigPage } from './paginas/Config.jsx'
 import { Login } from './paginas/Login.jsx'
@@ -65,6 +68,7 @@ export default function App(){
   return(
     <>
       <UltimoBackup/>
+      <Dialogos/>
       <AppInterna alSalir={()=>sb.auth.signOut()}/>
     </>
   )
@@ -89,16 +93,51 @@ function AppInterna({alSalir}){
     getTemporadas().then(ts=>{setTemporadas(ts);setLoading(false)})
   },[])
 
-  useEffect(()=>{
-    if(!temporada){setIndice([]);return}
-    sb.schema('costos').from('articulos').select('id,codigo,descripcion')
-      .eq('temporada_id',temporada.id)
-      .then(({data})=>setIndice((data||[]).sort(porCodigo)))
-  },[temporada?.id])
+  // El índice del buscador sale de la vista precio_articulo, que ya trae el costo
+  // y los cinco precios resueltos en una sola consulta. Se traen TODAS las
+  // temporadas, no solo la abierta: buscar un código de invierno estando en
+  // verano tiene que encontrarlo igual. Si la vista no estuviera creada, se cae
+  // a la consulta simple y el buscador anda igual, solo que sin los precios.
+  const montado=useRef(true)
+  const ultimaCarga=useRef(0)
+  useEffect(()=>()=>{montado.current=false},[])
+
+  const cargarIndice=useCallback(async()=>{
+    ultimaCarga.current=Date.now()
+    const{data,error}=await sb.schema('costos').from('precio_articulo')
+      .select('articulo_id,temporada_id,temporada,codigo,descripcion,costo,precio_venta,es_a_mano,precio_criterio,es_criterio_a_mano,precio_greguera,precio_balbi,precio_sucati')
+    if(!montado.current)return
+    if(!error&&data?.length){
+      setIndice(data.map(x=>({...x,id:x.articulo_id})).sort(porCodigo))
+      return
+    }
+    const{data:d2}=await sb.schema('costos').from('articulos').select('id,temporada_id,codigo,descripcion')
+    if(montado.current)setIndice((d2||[]).sort(porCodigo))
+  },[])
+
+  useEffect(()=>{cargarIndice()},[cargarIndice])
+
+  // Antes esto se pedía UNA sola vez, al abrir la app: un precio que se tocaba
+  // después, o un artículo recién creado, no se veían nunca en el buscador
+  // hasta recargar la página entera. Ahora se vuelve a pedir cada vez que el
+  // buscador se usa. El segundo de guarda es solo para que un mismo clic no
+  // dispare la consulta dos veces.
+  const refrescarIndice=useCallback(()=>{
+    if(Date.now()-ultimaCarga.current>1000)cargarIndice()
+  },[cargarIndice])
 
   async function elegirTemporada(t){
+    // La configuración se trae ANTES de cambiar la temporada, y las dos se
+    // cambian juntas. Antes se cambiaba la temporada primero y la config
+    // llegaba después: por un instante la pantalla tenía la temporada nueva
+    // con los márgenes y el corte de la vieja.
+    const c=await getConfig(t.id)
     setTemporada(t)
-    setConfig(await getConfig(t.id))
+    setConfig(c)
+    // El selector de arriba muestra temporadas de las dos estaciones: al pasar
+    // de Verano a un Invierno, la estación también cambia. "+ Nueva temporada"
+    // la usa para sugerir el nombre y para saber de cuáles se puede clonar.
+    setEstacion(detectarEstacion(t.nombre))
     setPantalla('app')
     setMCambiar(false)
     setMTemp(false)
@@ -174,8 +213,8 @@ function AppInterna({alSalir}){
     )
   }
 
-  const tabs=['articulos','lista','telas','avios','perchas','comparar','config']
-  const tabLabel={articulos:'📦 Artículos',lista:'🏷️ Lista',telas:'🧵 Telas',avios:'🪡 Avíos',perchas:'🧲 Perchas',comparar:'📊 Comparar',config:'⚙️ Config'}
+  const tabs=['articulos','lista','telas','avios','perchas','confeccion','comparar','config']
+  const tabLabel={articulos:'📦 Artículos',lista:'🏷️ Lista',telas:'🧵 Telas',avios:'🪡 Avíos',perchas:'🧲 Perchas',confeccion:'✂️ Confección',comparar:'📊 Comparar',config:'⚙️ Config'}
 
   return(
     <div>
@@ -189,11 +228,19 @@ function AppInterna({alSalir}){
           {mCambiar&&(
             <div style={{position:'absolute',right:0,top:'calc(100% + 8px)',background:'var(--surface)',border:'1px solid var(--border)',borderRadius:10,boxShadow:'0 4px 20px rgba(0,0,0,0.12)',minWidth:230,zIndex:200,padding:8}}>
               <div style={{fontSize:11,fontWeight:700,color:'var(--text3)',textTransform:'uppercase',padding:'4px 10px 8px'}}>
-                {estacion==='invierno'?'❄️ Temporadas de Invierno':'☀️ Temporadas de Verano'}
+                Temporadas
               </div>
-              {temporadas.filter(t=>detectarEstacion(t.nombre)===estacion).map(t=>(
+              {/* Todas, de las dos estaciones, la última creada arriba: se va
+                  armando sola como una línea de tiempo (Invierno 2027, Verano
+                  2026, Invierno 2026...). Antes mostraba solo las de la estación
+                  en la que se estaba parado. */}
+              {[...temporadas].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(t=>(
                 <div key={t.id} onClick={()=>elegirTemporada(t)}
-                  style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',fontWeight:t.id===temporada?.id?700:400,background:t.id===temporada?.id?'var(--azul-bg)':'transparent',color:t.id===temporada?.id?'var(--azul)':'var(--text1)',fontSize:14}}>{t.nombre}</div>
+                  style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',fontWeight:t.id===temporada?.id?700:400,background:t.id===temporada?.id?'var(--azul-bg)':'transparent',color:t.id===temporada?.id?'var(--azul)':'var(--text1)',fontSize:14,display:'flex',alignItems:'center',gap:8}}>
+                  <span style={{fontSize:13}}>{detectarEstacion(t.nombre)==='invierno'?'❄️':detectarEstacion(t.nombre)==='verano'?'☀️':'📅'}</span>
+                  <span style={{flex:1}}>{t.nombre}</span>
+                  {t.cerrada&&<span title="Cerrada" style={{fontSize:12}}>🔒</span>}
+                </div>
               ))}
               <div style={{borderTop:'1px solid var(--border)',marginTop:6,paddingTop:6}}>
                 <div onClick={()=>{setMCambiar(false);setMTemp(true)}} style={{padding:'9px 12px',borderRadius:7,cursor:'pointer',color:'var(--azul)',fontWeight:600,fontSize:14}}>+ Nueva temporada</div>
@@ -205,16 +252,23 @@ function AppInterna({alSalir}){
           {mTemp&&<ModalNuevaTemp sugerido={estacion==='invierno'?'Invierno ':'Verano '} temporadas={temporadas} estacion={estacion} onClose={()=>setMTemp(false)} onSave={crearTemporada}/>}
         </div>
       </nav>
-      {temporada&&<BuscadorFijo indice={indice} onElegir={id=>{setTab('articulos');setPedido(id)}}/>}
+      {temporada&&<BuscadorFijo indice={indice} temporadaId={temporada.id} onUsar={refrescarIndice} onElegir={a=>{setTab('articulos');setPedido(a)}}/>}
+      {/* key: al cambiar de temporada la pantalla se arma de nuevo. Config, por
+          ejemplo, copia los valores a su formulario al abrirse; sin esto se
+          quedaba con los de la temporada anterior —el corte, los márgenes, el
+          último código y si estaba cerrada— y "Guardar" los escribía en la nueva. */}
       {!temporada?<div className="empty"><div className="empty-title">Sin temporadas</div></div>
-        :tab==='articulos'?<ArticulosPage temporada={temporada} config={config} todasTemporadas={temporadas} pedido={pedido} onPedidoListo={()=>setPedido(null)} onTemporadaCambio={refrescarTemporadas}/>
+        :<React.Fragment key={temporada.id}>{
+        tab==='articulos'?<ArticulosPage temporada={temporada} config={config} todasTemporadas={temporadas} pedido={pedido} onPedidoListo={()=>setPedido(null)} onTemporadaCambio={refrescarTemporadas} onRecotizar={()=>setTab('recotizar')}/>
         :tab==='lista'?<ListaPreciosPage temporada={temporada} config={config}/>
         :tab==='telas'?<PreciosPage tipo="precios_tela" titulo="Precios de Telas" icono="🧵" temporada={temporada}/>
         :tab==='avios'?<PreciosPage tipo="precios_avios" titulo="Precios de Avíos" icono="🪡" temporada={temporada}/>
         :tab==='perchas'?<PreciosPage tipo="precios_perchas" titulo="Precios de Perchas" icono="🧲" temporada={temporada}/>
+        :tab==='confeccion'?<ConfeccionPage temporada={temporada}/>
+        :tab==='recotizar'?<RecotizarPage temporada={temporada} onConfig={setConfig} onVolver={()=>setTab('articulos')}/>
         :tab==='comparar'?<ComparadorPage temporada={temporada} config={config} todasTemporadas={temporadas}/>
         :<ConfigPage temporada={temporada} config={config} onSave={setConfig} temporadas={temporadas} onTemporadas={ts=>{setTemporadas(ts)}} onTemporadaCambio={refrescarTemporadas}/>
-      }
+      }</React.Fragment>}
     </div>
   )
 }

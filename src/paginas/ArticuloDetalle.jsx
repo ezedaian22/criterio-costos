@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react'
-import { sb, fmt, guardar, getArticuloDetalle, calcPrecios } from '../lib/nucleo.js'
+import { sb, fmt, guardar, getArticuloDetalle, calcPrecios, precioCriterio, descuentoCriterioDe } from '../lib/nucleo.js'
 import { FotoUp, ModalAdd, EditInline, TelaEditInline, AvioEditInline } from '../componentes.jsx'
 import { SimuladorModal } from './Simulador.jsx'
+import { avisar, confirmar, pedirTexto } from '../lib/dialogos.jsx'
 
 export function ArticuloDetalle({art,temporada,config,onBack}){
   const[det,setDet]=useState({telas:[],avios:[],percha:[]})
@@ -27,14 +28,51 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
   const[aviosList,setAviosList]=useState([])
   const[otrasTemps,setOtrasTemps]=useState([]) // {id,nombre,tieneArticulo}
   const[compartiendo,setCompartiendo]=useState(false)
+  // Precio de lista puesto a mano. Arranca con lo que trajo la lista y se
+  // refresca contra la base, por si lo cambiaron desde otra pantalla o equipo.
+  const[precioManual,setPrecioManual]=useState(art.precio_venta_manual??null)
+  const esManual=precioManual!=null
+  // El Criterio también se puede escribir a mano. Si está vacío, sale de la fórmula.
+  const[criterioManual,setCriterioManual]=useState(art.precio_criterio_manual??null)
+  const criterioEsManual=criterioManual!=null
+  const criterioPorFormula=precioCriterio(esManual?precioManual:precios.precioVenta,descuentoCriterioDe(config))
 
-  useEffect(()=>{cargar();verificarOtrasTemps()},[art.id])
+  // El Precio Venta y el Criterio se escriben a mano igual, así que comparten
+  // el mismo cuadro de edición: 'venta' o 'criterio', o null si no se edita nada.
+  const[editando,setEditando]=useState(null)
+  const[entrada,setEntrada]=useState('')
+
+  const CAMPO={
+    venta:    {columna:'precio_venta_manual',   nombre:'el precio de venta', set:setPrecioManual,   color:'var(--violeta)'},
+    criterio: {columna:'precio_criterio_manual',nombre:'el precio Criterio', set:setCriterioManual, color:'var(--criterio)'},
+  }
+
+  async function guardarAMano(cual){
+    const{columna,nombre,set}=CAMPO[cual]
+    const v=entrada.trim()===''?null:Number(entrada)
+    if(v!=null&&isNaN(v)){await avisar('Ese no es un número válido.');return}
+    if(!await guardar(sb.schema('costos').from('articulos').update({[columna]:v}).eq('id',art.id),nombre))return
+    set(v);setEditando(null)
+  }
+  async function quitarAMano(cual){
+    const{columna,nombre,set}=CAMPO[cual]
+    if(!await guardar(sb.schema('costos').from('articulos').update({[columna]:null}).eq('id',art.id),nombre))return
+    set(null);setEditando(null)
+  }
+
+  useEffect(()=>{cargar();verificarOtrasTemps();cargarTelas();cargarAvios()},[art.id])
   useEffect(()=>{setPrecios(calcPrecios(det,conf,config))},[det,conf,config])
 
   async function cargar(){
     setLoading(true)
     const d=await getArticuloDetalle(art.id)
     setDet(d)
+    const{data:fila}=await sb.schema('costos').from('articulos')
+      .select('precio_venta_manual,precio_criterio_manual').eq('id',art.id).limit(1)
+    if(fila?.[0]){
+      setPrecioManual(fila[0].precio_venta_manual??null)
+      setCriterioManual(fila[0].precio_criterio_manual??null)
+    }
     setLoading(false)
   }
   async function verificarOtrasTemps(){
@@ -47,13 +85,13 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
     setOtrasTemps(veri)
   }
   async function compartirCon(tempId,tempNombre){
-    if(!confirm(`¿Compartir "${codigo}" con ${tempNombre}?\nSe copiará con las mismas telas, avíos y confección.`))return
+    if(!await confirmar(`¿Compartir "${codigo}" con ${tempNombre}?\nSe copiará con las mismas telas, avíos y confección.`))return
     setCompartiendo(true)
     const{data:nuevo}=await sb.schema('costos').from('articulos').insert({
       temporada_id:tempId,codigo:art.codigo,descripcion:art.descripcion,
       confeccion:art.confeccion,categoria:art.categoria,notas_taller:art.notas_taller
     }).select().single()
-    if(!nuevo){setCompartiendo(false);alert('Error al crear');return}
+    if(!nuevo){setCompartiendo(false);await avisar('Error al crear');return}
     // Copiar telas por nombre
     for(const t of det.telas){
       const nombre=t.precios_tela?.nombre;if(!nombre)continue
@@ -74,8 +112,11 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
     }
     setCompartiendo(false)
     verificarOtrasTemps()
-    alert(`✅ Artículo ${codigo} copiado a ${tempNombre}`)
+    await avisar(`✅ Artículo ${codigo} copiado a ${tempNombre}`)
   }
+  // Las listas se cargan al abrir el artículo, no al apretar el lápiz. Antes se
+  // pedían recién al editar y, como no se esperaba la respuesta, el desplegable
+  // de telas se dibujaba vacío el primer segundo: parecía que no dejaba editar.
   async function cargarTelas(){
     if(telasList.length)return
     const{data}=await sb.schema('costos').from('precios_tela').select('*').eq('temporada_id',art.temporada_id)
@@ -88,7 +129,10 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
   }
   async function guardarConf(){
     const v=Number(confInput)||0
-    if(!await guardar(sb.schema('costos').from('articulos').update({confeccion:v}).eq('id',art.id),'la confección'))return
+    // Tocar la confección acá cuenta igual que tocarla en la pantalla de
+    // Confección: queda revisada. Si no, el tilde diría que falta algo que ya
+    // se hizo, y la lista de pendientes dejaría de ser confiable.
+    if(!await guardar(sb.schema('costos').from('articulos').update({confeccion:v,confeccion_actualizada:true}).eq('id',art.id),'la confección'))return
     setConf(v);setEditConf(false)
   }
   async function guardarCodigo(){
@@ -128,7 +172,7 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
   async function delPercha(id){if(await guardar(sb.schema('costos').from('articulo_percha').delete().eq('id',id),'el borrado de la percha'))cargar()}
 
   async function eliminarArticulo(){
-    if(!confirm(`¿Eliminar el artículo ${codigo}? Esta acción no se puede deshacer.`))return
+    if(!await confirmar(`¿Eliminar el artículo ${codigo}? Esta acción no se puede deshacer.`))return
     await sb.schema('costos').from('articulo_telas').delete().eq('articulo_id',art.id)
     await sb.schema('costos').from('articulo_avios').delete().eq('articulo_id',art.id)
     await sb.schema('costos').from('articulo_percha').delete().eq('articulo_id',art.id)
@@ -137,18 +181,18 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
   }
 
   async function duplicarArticulo(){
-    const nuevoCodigo=prompt(`Duplicar artículo ${codigo}\n\nIngresá el código para el nuevo artículo:`)
+    const nuevoCodigo=await pedirTexto(`Duplicar artículo ${codigo}\n\nIngresá el código para el nuevo artículo:`)
     if(!nuevoCodigo||!nuevoCodigo.trim())return
     const nc=nuevoCodigo.trim()
     // Verificar que no exista
     const{data:existe}=await sb.schema('costos').from('articulos').select('id').eq('temporada_id',art.temporada_id).eq('codigo',nc)
-    if(existe&&existe.length>0){alert(`El código ${nc} ya existe en esta temporada.`);return}
+    if(existe&&existe.length>0){await avisar(`El código ${nc} ya existe en esta temporada.`);return}
     // Crear nuevo artículo
     const{data:nuevo}=await sb.schema('costos').from('articulos').insert({
       temporada_id:art.temporada_id,codigo:nc,descripcion:art.descripcion,
       confeccion:art.confeccion,categoria:art.categoria,notas_taller:art.notas_taller
     }).select().single()
-    if(!nuevo){alert('Error al crear el artículo');return}
+    if(!nuevo){await avisar('Error al crear el artículo');return}
     // Copiar telas, avíos y percha
     const[{data:telas},{data:avios},{data:percha}]=await Promise.all([
       sb.schema('costos').from('articulo_telas').select('precio_tela_id,cantidad').eq('articulo_id',art.id),
@@ -160,7 +204,7 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
       ...(avios||[]).map(a=>sb.schema('costos').from('articulo_avios').insert({articulo_id:nuevo.id,precio_avio_id:a.precio_avio_id,cantidad:a.cantidad})),
       ...(percha||[]).map(p=>sb.schema('costos').from('articulo_percha').insert({articulo_id:nuevo.id,precio_percha_id:p.precio_percha_id,cantidad:p.cantidad})),
     ])
-    alert(`✅ Artículo ${nc} creado con todo el contenido de ${codigo}. Buscalo en la lista para modificar lo que necesites.`)
+    await avisar(`✅ Artículo ${nc} creado con todo el contenido de ${codigo}. Buscalo en la lista para modificar lo que necesites.`)
     onBack()
   }
 
@@ -239,15 +283,48 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(96px,1fr))',gap:8,marginBottom:14}}>
         {[
           {l:'Costo',v:precios.costo,c:'precio-costo'},
-          {l:'Precio Venta',v:precios.precioVenta,c:'precio-venta',pct:'@'+(config?.margen_propio??config?.margen_greguera??100)+'%'},
+          // Si el precio de lista se puso a mano, es ESE el que sale en la lista
+          // y en las exportaciones, así que es el que se muestra grande. Debajo
+          // queda el que daría la fórmula, para poder comparar.
+          esManual
+            ? {l:'Precio Venta',v:precioManual,c:'precio-venta',manual:true,calculado:precios.precioVenta,editable:'venta'}
+            : {l:'Precio Venta',v:precios.precioVenta,c:'precio-venta',pct:'@'+(config?.margen_propio??config?.margen_greguera??100)+'%',editable:'venta'},
+          // Criterio sale del precio de venta final, no del costo: si hay precio
+          // a mano se calcula sobre ese. Y además se puede escribir a mano.
+          criterioEsManual
+            ? {l:'Criterio',v:criterioManual,c:'precio-criterio',manual:true,calculado:criterioPorFormula,editable:'criterio'}
+            : {l:'Criterio',v:criterioPorFormula,c:'precio-criterio',pct:'-'+descuentoCriterioDe(config)+'% del precio',editable:'criterio'},
           {l:'G. Reguera',v:precios.greguera,c:'precio-greguera',pct:'@'+(config?.margen_greguera??100)+'%'},
           {l:'Balbi',v:precios.balbi,c:'precio-balbi',pct:'@'+(config?.margen_balbi??50)+'%'},
           {l:'Sucati',v:precios.sucati,c:'precio-sucati',pct:'-'+(config?.descuento_sucati??15)+'%'},
         ].map(p=>(
-          <div key={p.l} className="card" style={{padding:'8px 10px'}}>
-            <div style={{fontSize:10,fontWeight:600,color:'var(--text2)',textTransform:'uppercase',marginBottom:2}}>{p.l}</div>
-            <div className={p.c} style={{fontSize:16,fontWeight:800}}>{fmt(p.v)}</div>
+          <div key={p.l} className="card" style={{padding:'8px 10px',borderColor:p.manual?CAMPO[p.editable].color:undefined}}>
+            <div style={{fontSize:10,fontWeight:600,color:'var(--text2)',textTransform:'uppercase',marginBottom:2,display:'flex',alignItems:'center',gap:5,flexWrap:'wrap'}}>
+              {p.l}{p.manual&&<span className="tag-manual">a mano</span>}
+            </div>
+            {p.editable&&editando===p.editable?(
+              <div style={{display:'flex',alignItems:'center',gap:4,flexWrap:'wrap'}}>
+                <input type="number" value={entrada} onChange={e=>setEntrada(e.target.value)} autoFocus
+                  onKeyDown={e=>{if(e.key==='Enter')guardarAMano(p.editable);if(e.key==='Escape')setEditando(null)}}
+                  style={{width:84,padding:'3px 6px',border:'1.5px solid '+CAMPO[p.editable].color,borderRadius:6,fontSize:14,fontWeight:700}}/>
+                <button className="btn btn-sm btn-primary" onClick={()=>guardarAMano(p.editable)}>✓</button>
+                <button className="btn btn-sm btn-outline" onClick={()=>setEditando(null)}>✕</button>
+              </div>
+            ):(
+              <div style={{display:'flex',alignItems:'center',gap:4}}>
+                <span className={p.c} style={{fontSize:16,fontWeight:800}}>{fmt(p.v)}</span>
+                {p.editable&&(
+                  <>
+                    <button className="btn-icon" style={{padding:'2px 5px',fontSize:12}} title={`Escribir el ${p.l} a mano`}
+                      onClick={()=>{setEntrada(String(Math.round(p.v||0)));setEditando(p.editable)}}>✏️</button>
+                    {p.manual&&<button className="btn-icon" style={{padding:'2px 5px',fontSize:12}} title="Volver a la fórmula"
+                      onClick={()=>quitarAMano(p.editable)}>↺</button>}
+                  </>
+                )}
+              </div>
+            )}
             {p.pct&&<div className="pct-tag">{p.pct}</div>}
+            {p.manual&&<div className="pct-tag">por fórmula: {fmt(p.calculado)}</div>}
           </div>
         ))}
       </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { sb, fmt, guardar, getArticulos, composicionDeTemporada, calcPrecios, crearPlanilla, CATEGORIAS, detectarCategoria } from '../lib/nucleo.js'
+import { avisar, confirmar } from '../lib/dialogos.jsx'
 
 export function ListaPreciosPage({temporada,config}){
   const[articulos,setArticulos]=useState([])
@@ -31,17 +32,28 @@ export function ListaPreciosPage({temporada,config}){
   async function exportarSheets(){
     try{
       // Verificar precios pendientes
-      const[{data:tp},{data:ap}]=await Promise.all([
-        sb.schema('costos').from('precios_tela').select('id').eq('temporada_id',temporada.id).eq('actualizado',false),
-        sb.schema('costos').from('precios_avios').select('id').eq('temporada_id',temporada.id).eq('actualizado',false),
+      // Esta lista es la que se le pasa al cliente, así que mira TODO lo que
+      // puede estar sin recotizar: antes solo avisaba por telas y avíos, y se
+      // podía exportar con las perchas y las confecciones del año pasado.
+      const sinTildar=t=>sb.schema('costos').from(t).select('id').eq('temporada_id',temporada.id).eq('actualizado',false)
+      const[{data:tp},{data:ap},{data:pp},{data:cf}]=await Promise.all([
+        sinTildar('precios_tela'),
+        sinTildar('precios_avios'),
+        sinTildar('precios_perchas'),
+        sb.schema('costos').from('articulos').select('id').eq('temporada_id',temporada.id).eq('confeccion_actualizada',false),
       ])
       const pendTelas=(tp||[]).length, pendAvios=(ap||[]).length
-      if(pendTelas+pendAvios>0){
+      const pendPerchas=(pp||[]).length, pendConf=(cf||[]).length
+      const pendCorte=config?.corte_actualizado===false
+      if(pendTelas+pendAvios+pendPerchas+pendConf>0||pendCorte){
         const msg=`⚠️ Hay precios sin actualizar en esta temporada:\n\n`+
           (pendTelas?`• ${pendTelas} tela${pendTelas!==1?'s':''}\n`:'')+
           (pendAvios?`• ${pendAvios} avío${pendAvios!==1?'s':''}\n`:'')+
+          (pendPerchas?`• ${pendPerchas} percha${pendPerchas!==1?'s':''}\n`:'')+
+          (pendConf?`• ${pendConf} ${pendConf===1?'confección':'confecciones'}\n`:'')+
+          (pendCorte?`• el precio de corte\n`:'')+
           `\nLos costos pueden estar desactualizados. ¿Exportar igual?`
-        if(!confirm(msg))return
+        if(!await confirmar(msg))return
       }
       setSubiendo(true)
       const token=await obtenerToken()
@@ -105,7 +117,7 @@ export function ListaPreciosPage({temporada,config}){
       setSubiendo(false)
     }catch(e){
       setSubiendo(false)
-      alert('No se pudo exportar a Sheets.\n\n'+(e?.message||e))
+      await avisar('No se pudo exportar a Sheets.\n\n'+(e?.message||e))
     }
   }
 
@@ -128,10 +140,10 @@ export function ListaPreciosPage({temporada,config}){
     const sinCat=con.filter(a=>!a.categoria)
     if(sinCat.length){
       await Promise.all(sinCat.map(a=>{
-        const cat=detectarCategoria(a.descripcion)
+        const cat=detectarCategoria(a.descripcion,a.codigo)
         return sb.schema('costos').from('articulos').update({categoria:cat}).eq('id',a.id)
       }))
-      sinCat.forEach(a=>{a.categoria=detectarCategoria(a.descripcion)})
+      sinCat.forEach(a=>{a.categoria=detectarCategoria(a.descripcion,a.codigo)})
     }
     setArticulos(con)
     setLoading(false)
@@ -321,7 +333,7 @@ export function ListaPreciosPage({temporada,config}){
                           ):(
                             <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:'flex-end'}}>
                               <span className="precio-venta" style={{fontSize:16,cursor:'pointer'}} onClick={()=>setEditandoId(a.id)}>{fmt(pvFinal)}</span>
-                              {esManual&&<span style={{fontSize:10,background:'var(--violeta-bg)',color:'var(--violeta)',padding:'2px 6px',borderRadius:10,fontWeight:700}}>manual</span>}
+                              {esManual&&<span className="tag-manual" title={`Puesto a mano. Por fórmula daría ${fmt(pvCalc)}`}>a mano</span>}
                               <button className="btn-icon" onClick={()=>setEditandoId(a.id)}>✏️</button>
                             </div>
                           )}

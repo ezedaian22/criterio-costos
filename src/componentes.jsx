@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react'
-import { sb, fmt, guardar, getPrecios, perchaPorDefecto, getTemporadas } from './lib/nucleo.js'
+import { sb, fmt, guardar, getPrecios, perchaPorDefecto, getTemporadas, precioCriterio, detectarEstacion } from './lib/nucleo.js'
+import { avisar } from './lib/dialogos.jsx'
 
-export function BuscadorFijo({indice,onElegir}){
+export function BuscadorFijo({indice,temporadaId,onElegir,onUsar}){
   const[q,setQ]=useState('')
   const[abierto,setAbierto]=useState(false)
   const caja=React.useRef(null)
@@ -13,13 +14,16 @@ export function BuscadorFijo({indice,onElegir}){
   },[])
 
   const t=q.trim().toLowerCase()
-  const res=!t?[]:indice.filter(a=>
-    a.codigo.toLowerCase().includes(t)||(a.descripcion||'').toLowerCase().includes(t)
-  ).slice(0,12)
+  // Se busca en TODAS las temporadas, pero primero aparecen las de la que está
+  // abierta: si el código existe en las dos, lo más probable es que busque la suya.
+  const res=!t?[]:indice
+    .filter(a=>a.codigo.toLowerCase().includes(t)||(a.descripcion||'').toLowerCase().includes(t))
+    .sort((a,b)=>(a.temporada_id===temporadaId?0:1)-(b.temporada_id===temporadaId?0:1))
+    .slice(0,14)
 
   function elegir(a){
     setQ('');setAbierto(false)
-    onElegir(a.id)
+    onElegir(a)
   }
 
   return(
@@ -30,7 +34,9 @@ export function BuscadorFijo({indice,onElegir}){
           placeholder="🔎 Ir a un artículo — código o descripción"
           value={q}
           onChange={e=>{setQ(e.target.value);setAbierto(true)}}
-          onFocus={()=>setAbierto(true)}
+          // Al entrar al campo se vuelven a pedir los precios: si se tocó algo
+          // desde que se abrió la app, acá se pone al día.
+          onFocus={()=>{setAbierto(true);onUsar&&onUsar()}}
           onKeyDown={e=>{
             if(e.key==='Escape'){setQ('');setAbierto(false);e.target.blur()}
             if(e.key==='Enter'&&res.length)elegir(res[0])
@@ -42,9 +48,22 @@ export function BuscadorFijo({indice,onElegir}){
               ?<div className="buscador-vacio">Sin resultados para “{q}”</div>
               :res.map(a=>(
                 <div key={a.id} className="buscador-item" onClick={()=>elegir(a)}>
-                  <span className="buscador-cod">{a.codigo}</span>
-                  <span className="buscador-desc">{a.descripcion||'Sin descripción'}</span>
-                  <span className="buscador-ir">↵</span>
+                  <div className="buscador-fila">
+                    <span className="buscador-cod">{a.codigo}</span>
+                    <span className="buscador-desc">{a.descripcion||'Sin descripción'}</span>
+                    {a.temporada&&a.temporada_id!==temporadaId&&<span className="tag tag-azul" style={{fontSize:10,padding:'1px 7px'}}>{a.temporada}</span>}
+                    <span className="buscador-ir">↵</span>
+                  </div>
+                  {a.precio_venta!=null&&(
+                    <div className="buscador-precios">
+                      <span><b>Costo</b> {fmt(a.costo)}</span>
+                      <span className="precio-venta"><b>Venta</b> {fmt(a.precio_venta)}{a.es_a_mano&&<span className="tag-manual" style={{marginLeft:4}}>a mano</span>}</span>
+                      <span className="precio-criterio"><b>Criterio</b> {fmt(a.precio_criterio??precioCriterio(a.precio_venta))}{a.es_criterio_a_mano&&<span className="tag-manual" style={{marginLeft:4}}>a mano</span>}</span>
+                      <span className="precio-greguera"><b>G. Reguera</b> {fmt(a.precio_greguera)}</span>
+                      <span className="precio-balbi"><b>Balbi</b> {fmt(a.precio_balbi)}</span>
+                      <span className="precio-sucati"><b>Sucati</b> {fmt(a.precio_sucati)}</span>
+                    </div>
+                  )}
                 </div>
               ))}
           </div>
@@ -61,9 +80,13 @@ export function TelaEditInline({tela,telasList,onSave,onCancel}){
   const[cant,setCant]=useState(String(tela.cantidad))
   return(
     <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',justifyContent:'flex-end'}}>
-      <select value={tid} onChange={e=>setTid(e.target.value)}
-        style={{padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:12,maxWidth:160}}>
-        {telasList.map(t=><option key={t.id} value={t.id}>{t.nombre}</option>)}
+      {/* Si la lista todavía no llegó se avisa, en vez de mostrar un desplegable
+          vacío que parece roto. */}
+      <select value={tid} onChange={e=>setTid(e.target.value)} disabled={!telasList.length}
+        style={{padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:12,maxWidth:160,minWidth:120}}>
+        {telasList.length
+          ?telasList.map(t=><option key={t.id} value={t.id}>{t.nombre}</option>)
+          :<option>Cargando telas…</option>}
       </select>
       <input type="number" value={cant} onChange={e=>setCant(e.target.value)}
         style={{width:70,padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:13,fontWeight:700}}/>
@@ -79,9 +102,11 @@ export function AvioEditInline({avio,aviosList,onSave,onCancel}){
   const[cant,setCant]=useState(String(avio.cantidad))
   return(
     <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',justifyContent:'flex-end'}}>
-      <select value={aid} onChange={e=>setAid(e.target.value)}
-        style={{padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:12,maxWidth:160}}>
-        {aviosList.map(a=><option key={a.id} value={a.id}>{a.nombre}</option>)}
+      <select value={aid} onChange={e=>setAid(e.target.value)} disabled={!aviosList.length}
+        style={{padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:12,maxWidth:160,minWidth:120}}>
+        {aviosList.length
+          ?aviosList.map(a=><option key={a.id} value={a.id}>{a.nombre}</option>)
+          :<option>Cargando avíos…</option>}
       </select>
       <input type="number" value={cant} onChange={e=>setCant(e.target.value)}
         style={{width:70,padding:'5px 8px',border:'1.5px solid var(--azul)',borderRadius:6,fontSize:13,fontWeight:700}}/>
@@ -217,7 +242,7 @@ export function ModalNuevoArt({temporada,onClose,onSave,articulos}){
       // nombre "Percha 300" y si no existía, el artículo quedaba sin percha en silencio.
       const percha=await perchaPorDefecto(temporada.id)
       if(percha) await sb.schema('costos').from('articulo_percha').insert({articulo_id:nuevo.id,precio_percha_id:percha,cantidad:1})
-      else alert('El artículo se creó, pero esta temporada todavía no tiene perchas cargadas.\nAgregale la percha desde el detalle del artículo.')
+      else await avisar('El artículo se creó, pero esta temporada todavía no tiene perchas cargadas.\nAgregale la percha desde el detalle del artículo.')
       // Último código usado: queda en la base, compartido por todos los equipos
       const n=parseInt(codigo.trim(),10)
       if(!isNaN(n)) await sb.schema('costos').from('temporadas').update({ultimo_codigo:n}).eq('id',temporada.id)
@@ -310,8 +335,13 @@ export function ModalNuevaTemp({onClose,onSave,sugerido,temporadas,estacion}){
     // Clonar
     try{
       setProgreso('Creando temporada...')
-      const{data:nueva,error}=await sb.schema('costos').from('temporadas').insert({nombre,activa:false}).select().single()
-      if(error||!nueva){alert('Error al crear temporada');setLoading(false);return}
+      // El último código se arrastra de la temporada de origen: la numeración
+      // de invierno sigue donde quedó el invierno anterior. Sin esto la
+      // temporada nueva arrancaba sin número y "próximo artículo" salía vacío.
+      const origen=(temporadas||[]).find(t=>t.id===clonarDe)
+      const{data:nueva,error}=await sb.schema('costos').from('temporadas')
+        .insert({nombre,activa:false,ultimo_codigo:origen?.ultimo_codigo??null}).select().single()
+      if(error||!nueva){await avisar('Error al crear temporada');setLoading(false);return}
       const origenId=clonarDe
 
       // 1. Config
@@ -321,7 +351,10 @@ export function ModalNuevaTemp({onClose,onSave,sugerido,temporadas,estacion}){
         const c=cfg[0]
         await sb.schema('costos').from('config').insert({
           temporada_id:nueva.id,precio_corte:c.precio_corte,margen_greguera:c.margen_greguera,
-          margen_balbi:c.margen_balbi,descuento_sucati:c.descuento_sucati,margen_propio:c.margen_propio
+          margen_balbi:c.margen_balbi,descuento_sucati:c.descuento_sucati,margen_propio:c.margen_propio,
+          descuento_criterio:c.descuento_criterio,
+          // Arranca sin tildar: el corte viene del año pasado y hay que recotizarlo
+          corte_actualizado:false
         })
       }
 
@@ -359,7 +392,11 @@ export function ModalNuevaTemp({onClose,onSave,sugerido,temporadas,estacion}){
         const{data:nuevosArts}=await sb.schema('costos').from('articulos').insert(
           arts.map(a=>({
             temporada_id:nueva.id,codigo:a.codigo,descripcion:a.descripcion,confeccion:a.confeccion,
-            categoria:a.categoria,notas_taller:a.notas_taller,foto_url:a.foto_url,precio_venta_manual:a.precio_venta_manual
+            categoria:a.categoria,notas_taller:a.notas_taller,foto_url:a.foto_url,
+            precio_venta_manual:a.precio_venta_manual,precio_criterio_manual:a.precio_criterio_manual,
+            // La confección se copia tal cual pero sin tildar: es el precio que
+            // se pagó el año pasado y hay que recotizarlo artículo por artículo.
+            confeccion_actualizada:false
           }))
         ).select()
         const mapArt={}
@@ -383,11 +420,11 @@ export function ModalNuevaTemp({onClose,onSave,sugerido,temporadas,estacion}){
       }
       setProgreso('')
       setLoading(false)
-      alert(`✅ Temporada "${nombre}" creada con ${arts?.length||0} artículos.\n\nRecordá actualizar los precios de telas y avíos — están marcados como pendientes.`)
+      await avisar(`✅ Temporada "${nombre}" creada con ${arts?.length||0} artículos.\n\nRecordá actualizar los precios de telas y avíos — están marcados como pendientes.`)
       onSave(nombre,true)
     }catch(e){
       setLoading(false);setProgreso('')
-      alert('Error al clonar: '+e.message)
+      await avisar('Error al clonar: '+e.message)
     }
   }
 

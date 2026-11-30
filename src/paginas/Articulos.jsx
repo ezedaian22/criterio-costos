@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import { sb, fmt, getArticulos, getArticuloDetalle, composicionDeTemporada, calcPrecios, crearPlanilla } from '../lib/nucleo.js'
+import { sb, fmt, getArticulos, getArticuloDetalle, composicionDeTemporada, calcPrecios, crearPlanilla, precioCriterio, descuentoCriterioDe } from '../lib/nucleo.js'
 import { ModalNuevoArt } from '../componentes.jsx'
 import { ArticuloDetalle } from './ArticuloDetalle.jsx'
+import { avisar } from '../lib/dialogos.jsx'
 
-export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoListo}){
+export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoListo,onTemporadaCambio,onRecotizar}){
   const[articulos,setArticulos]=useState([])
   const[loading,setLoading]=useState(true)
   const[busqueda,setBusqueda]=useState('')
@@ -27,11 +28,19 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
   },[busqueda])
 
   // El buscador fijo pidió abrir un artículo: lo abrimos apenas esté cargado.
+  // Puede ser de OTRA temporada —el buscador busca en todas—, y entonces se abre
+  // en modo lectura con el cartel de aviso, sin cambiar la temporada de trabajo.
   useEffect(()=>{
     if(!pedido||loading)return
-    const a=articulos.find(x=>x.id===pedido)
-    if(a){setArtOtraTemp(null);setSeleccionado(a)}
-    else alert('Ese artículo ya no está en esta temporada.')
+    const id=typeof pedido==='string'?pedido:pedido.id
+    const a=articulos.find(x=>x.id===id)
+    if(a){
+      setArtOtraTemp(null);setSeleccionado(a)
+    }else{
+      const otra=(todasTemporadas||[]).find(t=>t.id===pedido?.temporada_id)
+      if(otra){setSeleccionado(null);abrirArtOtraTemp({id},otra)}
+      else avisar('Ese artículo ya no existe.')
+    }
     onPedidoListo&&onPedidoListo()
   },[pedido,loading,articulos])
 
@@ -108,6 +117,27 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
   const incompletos=articulos.filter(a=>esIncompleto(a).incompleto)
   const filtrados=articulos.filter(a=>!busqueda||a.codigo.toLowerCase().includes(busqueda.toLowerCase())||(a.descripcion||'').toLowerCase().includes(busqueda.toLowerCase()))
 
+  // Cuánto falta recotizar en toda la temporada, en un solo renglón. Las telas,
+  // los avíos y las perchas se cuentan en la base; la confección sale de los
+  // artículos que ya están cargados acá y el corte, de la configuración.
+  const[faltantes,setFaltantes]=useState(null)
+  useEffect(()=>{
+    let vigente=true
+    const pendientes=t=>sb.schema('costos').from(t)
+      .select('id',{count:'exact',head:true}).eq('temporada_id',temporada.id).eq('actualizado',false)
+    Promise.all([pendientes('precios_tela'),pendientes('precios_avios'),pendientes('precios_perchas')])
+      .then(([tl,av,pe])=>{
+        if(!vigente)return
+        const confecciones=articulos.filter(a=>a.confeccion_actualizada===false).length
+        const corte=config?.corte_actualizado===false?1:0
+        const telas=tl.count||0,avios=av.count||0,perchas=pe.count||0
+        setFaltantes({telas,avios,perchas,confecciones,corte,
+          total:telas+avios+perchas+confecciones+corte})
+      })
+      .catch(()=>{})
+    return()=>{vigente=false}
+  },[temporada.id,articulos,config])
+
   // Vive en la base (temporadas.ultimo_codigo): es el mismo para todos los
   // equipos. Antes estaba en el navegador y cada máquina veía un número distinto.
   const ultimoNumerico=temporada.ultimo_codigo??null
@@ -118,11 +148,16 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
 
   function getPrecio(a,tipo){
     if(tipo==='precioVenta') return a.precio_venta_manual!=null?a.precio_venta_manual:(a.precios?.precioVenta||0)
+    // Criterio no sale del costo como los demás: sale del precio de venta final,
+    // salvo que se haya escrito a mano, y entonces vale ese.
+    if(tipo==='criterio') return a.precio_criterio_manual!=null
+      ? a.precio_criterio_manual
+      : precioCriterio(getPrecio(a,'precioVenta'),descuentoCriterioDe(config))
     const map={costo:'costo',greguera:'greguera',balbi:'balbi',sucati:'sucati'}
     return a.precios?.[map[tipo]]||0
   }
 
-  const PRECIO_LABELS={precioVenta:'Precio Venta',costo:'Costo',greguera:'G. Reguera',balbi:'Balbi',sucati:'Sucati'}
+  const PRECIO_LABELS={precioVenta:'Precio Venta',costo:'Costo',greguera:'G. Reguera',balbi:'Balbi',sucati:'Sucati',criterio:'Criterio'}
 
   async function obtenerToken(){
     return new Promise((resolve,reject)=>{
@@ -196,7 +231,7 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
       window.open(`https://docs.google.com/spreadsheets/d/${sid}`,'_blank')
       salirModo()
       setExportando(false)
-    }catch(e){setExportando(false);alert('No se pudo exportar a Sheets.\n\n'+(e?.message||e))}
+    }catch(e){setExportando(false);await avisar('No se pudo exportar a Sheets.\n\n'+(e?.message||e))}
   }
 
   if(artOtraTemp)return(
@@ -235,6 +270,26 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
           }
         </div>
       </div>
+
+      {!loading&&faltantes&&faltantes.total>0&&(
+        // Se toca y abre la pantalla de Recotizar, con todo lo pendiente junto
+        <div onClick={onRecotizar} role="button" title="Ver todo lo que falta y recotizarlo"
+          style={{marginBottom:16,padding:'10px 14px',border:'1.5px solid var(--azul)',borderRadius:10,
+          background:'var(--azul-bg)',display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',cursor:onRecotizar?'pointer':'default'}}>
+          <span style={{fontSize:16}}>🧾</span>
+          <span style={{fontWeight:700,fontSize:14,color:'var(--azul)'}}>Falta recotizar en {temporada.nombre}</span>
+          <span style={{fontSize:13,color:'var(--text2)'}}>
+            {[
+              faltantes.telas&&`${faltantes.telas} tela${faltantes.telas!==1?'s':''}`,
+              faltantes.avios&&`${faltantes.avios} avío${faltantes.avios!==1?'s':''}`,
+              faltantes.perchas&&`${faltantes.perchas} percha${faltantes.perchas!==1?'s':''}`,
+              faltantes.confecciones&&`${faltantes.confecciones} ${faltantes.confecciones===1?'confección':'confecciones'}`,
+              faltantes.corte&&'el corte',
+            ].filter(Boolean).join(' · ')}
+          </span>
+          {onRecotizar&&<span style={{marginLeft:'auto',fontWeight:700,fontSize:13,color:'var(--azul)'}}>Recotizar →</span>}
+        </div>
+      )}
 
       {!loading&&incompletos.length>0&&(
         <div style={{marginBottom:16,border:'1.5px solid #fbbf24',borderRadius:10,overflow:'hidden'}}>
@@ -318,6 +373,7 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
               <th>Artículo</th>
               <th style={{textAlign:'right'}}>Costo</th>
               <th style={{textAlign:'right'}}>Precio Venta<div className="pct-tag">@{config?.margen_propio??config?.margen_greguera??100}%</div></th>
+              <th style={{textAlign:'right'}}>Criterio<div className="pct-tag">-{descuentoCriterioDe(config)}% del precio</div></th>
               <th style={{textAlign:'right'}}>G. Reguera<div className="pct-tag">@{config?.margen_greguera??100}%</div></th>
               <th style={{textAlign:'right'}}>Balbi<div className="pct-tag">@{config?.margen_balbi??50}%</div></th>
               <th style={{textAlign:'right'}}>Sucati<div className="pct-tag">-{config?.descuento_sucati??15}%</div></th>
@@ -347,7 +403,27 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
                       </div>
                     )}
                   </td>
-                  <td style={{textAlign:'right'}}><span className="precio-venta">{fmt(a.precios?.precioVenta)}</span></td>
+                  {/* El precio que sale en la lista y en las exportaciones es el
+                      puesto a mano cuando existe, no el de la fórmula. Esta
+                      columna mostraba siempre el calculado y no coincidía. */}
+                  <td style={{textAlign:'right'}}>
+                    <span className="precio-venta">{fmt(getPrecio(a,'precioVenta'))}</span>
+                    {a.precio_venta_manual!=null&&(
+                      // La columna mide 80px: acá entra solo la marca. El precio
+                      // por fórmula va en el globo de ayuda y en el detalle.
+                      <div style={{marginTop:2}}>
+                        <span className="tag-manual" title={`Puesto a mano. Por fórmula daría ${fmt(a.precios?.precioVenta)}`}>a mano</span>
+                      </div>
+                    )}
+                  </td>
+                  <td style={{textAlign:'right'}}>
+                    <span className="precio-criterio">{fmt(getPrecio(a,'criterio'))}</span>
+                    {a.precio_criterio_manual!=null&&(
+                      <div style={{marginTop:2}}>
+                        <span className="tag-manual" title={`Puesto a mano. Por fórmula daría ${fmt(precioCriterio(getPrecio(a,'precioVenta'),descuentoCriterioDe(config)))}`}>a mano</span>
+                      </div>
+                    )}
+                  </td>
                   <td style={{textAlign:'right'}}><span className="precio-greguera">{fmt(a.precios?.greguera)}</span></td>
                   <td style={{textAlign:'right'}}><span className="precio-balbi">{fmt(a.precios?.balbi)}</span></td>
                   <td style={{textAlign:'right'}}><span className="precio-sucati">{fmt(a.precios?.sucati)}</span></td>
@@ -368,6 +444,7 @@ export function ArticulosPage({temporada,config,todasTemporadas,pedido,onPedidoL
               style={{padding:'6px 10px',borderRadius:8,border:'none',fontSize:14,fontWeight:600,background:'#333',color:'#fff'}}>
               <option value="precioVenta">Precio Venta</option>
               <option value="costo">Costo</option>
+              <option value="criterio">Criterio</option>
               <option value="greguera">G. Reguera</option>
               <option value="balbi">Balbi</option>
               <option value="sucati">Sucati</option>

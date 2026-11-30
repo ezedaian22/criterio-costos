@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { avisar } from './dialogos.jsx'
 
 // Clave publica (anon) de Supabase. Va en el navegador por diseno: la
 // proteccion real son las politicas RLS y el login, no ocultar esta clave.
@@ -9,18 +10,29 @@ export const sb = createClient('https://dptfgqdybjuhsehyhuyy.supabase.co', CLAVE
 export const fmt=v=>v!=null?'$'+Math.round(v).toLocaleString('es-AR'):'—'
 export const round500=v=>Math.round(v/500)*500
 
+// "Criterio": el precio de venta final menos 20%, al múltiplo de $500 más cercano.
+// A diferencia de G. Reguera, Balbi y Sucati —que salen del costo— este sale del
+// PRECIO DE VENTA, así que si el artículo tiene precio puesto a mano, se calcula
+// sobre ese y no sobre el de la fórmula.
+// El descuento se configura por temporada (config.descuento_criterio). El 20
+// es solo el valor de respaldo si la temporada todavía no tiene configuración.
+export const DESCUENTO_CRITERIO=20
+export const descuentoCriterioDe=config=>config?.descuento_criterio??DESCUENTO_CRITERIO
+export const precioCriterio=(precioFinal,descuento=DESCUENTO_CRITERIO)=>
+  round500((Number(precioFinal)||0)*(1-(Number(descuento)??DESCUENTO_CRITERIO)/100))
+
 // Toda escritura pasa por acá. Si la base rechaza el cambio, se avisa y se
 // devuelve false para que la pantalla NO muestre el dato como guardado.
 export async function guardar(promesa,queSeGuardaba){
   try{
     const{error}=await promesa
     if(error){
-      alert(`No se pudo guardar ${queSeGuardaba}.\n\nLa base respondió: ${error.message||error}\n\nEl cambio NO quedó registrado. Revisá la conexión y probá de nuevo.`)
+      await avisar(`No se pudo guardar ${queSeGuardaba}.\n\nLa base respondió: ${error.message||error}\n\nEl cambio NO quedó registrado. Revisá la conexión y probá de nuevo.`)
       return false
     }
     return true
   }catch(e){
-    alert(`No se pudo guardar ${queSeGuardaba}.\n\n${e.message||e}\n\nEl cambio NO quedó registrado.`)
+    await avisar(`No se pudo guardar ${queSeGuardaba}.\n\n${e.message||e}\n\nEl cambio NO quedó registrado.`)
     return false
   }
 }
@@ -97,7 +109,8 @@ export const CATEGORIAS=[
   'Pantalones','Calzas','Shorts / Bermudas','Remeras','Musculosas','Blusas',
   'Camisas / Chombas','Vestidos','Soleros','Monos / Kimonos','Camperas',
   'Chalecos','Tapados','Buzos / Sweaters','Polerones','Sacos',
-  'Pilotines','Spolverinos','Ponchos','Blazers','Polleras','Conjuntos','Otros'
+  'Pilotines','Spolverinos','Ponchos','Blazers','Polleras','Conjuntos',
+  'Importados','Otros'
 ]
 
 // Elige la percha que más se usa en la temporada. Sin nombres fijos en el código:
@@ -116,9 +129,15 @@ export async function perchaPorDefecto(temporadaId){
 }
 
 
-export function detectarCategoria(desc){
+export function detectarCategoria(desc,codigo){
+  // Se quitan los acentos antes de comparar: "Pantalón chupin" no coincidía con
+  // 'pantalon' y terminaba en "Otros". Lo mismo pasaba con murciélago y demás.
+  const limpiar=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  const d=limpiar(desc)
+  // Lo importado se mira tambien en el codigo, porque estos articulos se cargan
+  // al reves: el codigo dice "vestido importado" y la descripcion, "verano 26".
+  if(d.includes('importad')||limpiar(codigo).includes('importad'))return 'Importados'
   if(!desc)return 'Otros'
-  const d=desc.toLowerCase()
   if(d.includes('pilotin')||d.includes('piloto')||d.includes('rompeviento'))return 'Pilotines'
   if(d.includes('tapado'))return 'Tapados'
   if(d.includes('campera'))return 'Camperas'
