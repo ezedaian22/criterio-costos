@@ -133,8 +133,21 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
     // Confección: queda revisada. Si no, el tilde diría que falta algo que ya
     // se hizo, y la lista de pendientes dejaría de ser confiable.
     if(!await guardar(sb.schema('costos').from('articulos').update({confeccion:v,confeccion_actualizada:true}).eq('id',art.id),'la confección'))return
-    setConf(v);setEditConf(false)
+    setConf(v);setConfOk(true);setEditConf(false)
   }
+  // Para el cartel de "falta actualizar": la confección se tilda por artículo,
+  // lo demás (telas, avíos, percha, corte) por temporada en su pantalla.
+  const[confOk,setConfOk]=useState(art.confeccion_actualizada!==false)
+  const faltan=[
+    ...det.telas.filter(t=>t.precios_tela&&(t.precios_tela.actualizado===false||!t.precios_tela.precio))
+      .map(t=>({que:'Tela',nombre:t.precios_tela.nombre,cero:!t.precios_tela.precio})),
+    ...det.avios.filter(a=>a.precios_avios&&(a.precios_avios.actualizado===false||!a.precios_avios.precio))
+      .map(a=>({que:'Avío',nombre:a.precios_avios.nombre,cero:!a.precios_avios.precio})),
+    ...det.percha.filter(p=>p.precios_perchas&&(p.precios_perchas.actualizado===false||!p.precios_perchas.precio))
+      .map(p=>({que:'Percha',nombre:p.precios_perchas.nombre,cero:!p.precios_perchas.precio})),
+    ...(confOk?[]:[{que:'Confección',nombre:'sin revisar'}]),
+    ...(config?.corte_actualizado===false?[{que:'Corte',nombre:'sin revisar'}]:[]),
+  ]
   async function guardarCodigo(){
     const v=codigoInput.trim()
     if(!v)return
@@ -279,6 +292,21 @@ export function ArticuloDetalle({art,temporada,config,onBack}){
           </div>
         </div>
       </div>
+
+      {!loading&&faltan.length>0&&(
+        <div style={{marginBottom:14,padding:'10px 14px',background:'#fffbeb',border:'1.5px solid #fbbf24',borderRadius:10}}>
+          <div style={{fontWeight:700,fontSize:14,color:'#92400e',marginBottom:6}}>
+            ⚠️ Este artículo tiene {faltan.length===1?'un precio':faltan.length+' precios'} sin actualizar
+          </div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+            {faltan.map((f,i)=>(
+              <span key={i} style={{fontSize:12,background:'#fff',border:'1px solid #fcd34d',borderRadius:20,padding:'3px 10px',color:'#78350f'}}>
+                <b>{f.que}:</b> {f.nombre}{f.cero&&<b style={{color:'var(--rojo)'}}> · precio en 0</b>}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(96px,1fr))',gap:8,marginBottom:14}}>
         {[
