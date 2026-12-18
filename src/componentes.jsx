@@ -59,10 +59,11 @@ export function BuscadorFijo({indice,temporadaId,onElegir,onUsar}){
                   <div className="buscador-fila">
                     <span className="buscador-cod">{a.codigo}</span>
                     <span className="buscador-desc">{a.descripcion||'Sin descripción'}</span>
-                    {a.telaEncontrada&&<span className="tag" style={{fontSize:10,padding:'1px 7px',background:'#fef3c7',color:'#92400e',whiteSpace:'nowrap'}}>🧵 {a.telaEncontrada}</span>}
                     {a.temporada&&a.temporada_id!==temporadaId&&<span className="tag tag-azul" style={{fontSize:10,padding:'1px 7px'}}>{a.temporada}</span>}
                     <span className="buscador-ir">↵</span>
                   </div>
+                  {/* En su propio renglón: en la fila de arriba, en el celular, tapaba la descripción */}
+                  {a.telaEncontrada&&<div className="buscador-precios"><span className="tag" style={{fontSize:10,padding:'1px 7px',background:'#fef3c7',color:'#92400e'}}>🧵 tela: {a.telaEncontrada}</span></div>}
                   {a.precio_venta!=null&&(
                     <div className="buscador-precios">
                       <span><b>Costo</b> {fmt(a.costo)}</span>
