@@ -16,10 +16,18 @@ export function BuscadorFijo({indice,temporadaId,onElegir,onUsar}){
   const t=q.trim().toLowerCase()
   // Se busca en TODAS las temporadas, pero primero aparecen las de la que está
   // abierta: si el código existe en las dos, lo más probable es que busque la suya.
+  // También se busca por nombre de tela. Si coincide solo la tela, se muestra
+  // cuál fue, para que se entienda por qué apareció ese artículo; esos van
+  // después de los que coinciden por código o descripción.
   const res=!t?[]:indice
-    .filter(a=>a.codigo.toLowerCase().includes(t)||(a.descripcion||'').toLowerCase().includes(t))
-    .sort((a,b)=>(a.temporada_id===temporadaId?0:1)-(b.temporada_id===temporadaId?0:1))
-    .slice(0,14)
+    .map(a=>{
+      if(a.codigo.toLowerCase().includes(t)||(a.descripcion||'').toLowerCase().includes(t))return a
+      const tela=(a.telas||[]).find(n=>n.toLowerCase().includes(t))
+      return tela?{...a,telaEncontrada:tela}:null
+    })
+    .filter(Boolean)
+    .sort((a,b)=>((a.temporada_id===temporadaId?0:2)+(a.telaEncontrada?1:0))-((b.temporada_id===temporadaId?0:2)+(b.telaEncontrada?1:0)))
+    .slice(0,40)
 
   function elegir(a){
     setQ('');setAbierto(false)
@@ -31,7 +39,7 @@ export function BuscadorFijo({indice,temporadaId,onElegir,onUsar}){
       <div className="buscador-caja" ref={caja}>
         <input
           className="form-input buscador-input"
-          placeholder="🔎 Ir a un artículo — código o descripción"
+          placeholder="🔎 Ir a un artículo — código, descripción o tela"
           value={q}
           onChange={e=>{setQ(e.target.value);setAbierto(true)}}
           // Al entrar al campo se vuelven a pedir los precios: si se tocó algo
@@ -51,6 +59,7 @@ export function BuscadorFijo({indice,temporadaId,onElegir,onUsar}){
                   <div className="buscador-fila">
                     <span className="buscador-cod">{a.codigo}</span>
                     <span className="buscador-desc">{a.descripcion||'Sin descripción'}</span>
+                    {a.telaEncontrada&&<span className="tag" style={{fontSize:10,padding:'1px 7px',background:'#fef3c7',color:'#92400e',whiteSpace:'nowrap'}}>🧵 {a.telaEncontrada}</span>}
                     {a.temporada&&a.temporada_id!==temporadaId&&<span className="tag tag-azul" style={{fontSize:10,padding:'1px 7px'}}>{a.temporada}</span>}
                     <span className="buscador-ir">↵</span>
                   </div>

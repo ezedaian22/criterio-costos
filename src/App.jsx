@@ -104,15 +104,37 @@ function AppInterna({alSalir}){
 
   const cargarIndice=useCallback(async()=>{
     ultimaCarga.current=Date.now()
-    const{data,error}=await sb.schema('costos').from('precio_articulo')
-      .select('articulo_id,temporada_id,temporada,codigo,descripcion,costo,precio_venta,es_a_mano,precio_criterio,es_criterio_a_mano,precio_greguera,precio_balbi,precio_sucati')
+    // Supabase devuelve de a 1000 filas: se pide por páginas para no perder
+    // artículos (ni telas) cuando se pase de ese número.
+    const todo=async armar=>{
+      let filas=[]
+      for(let desde=0;;desde+=1000){
+        const{data,error}=await armar().range(desde,desde+999)
+        if(error)return{data:null,error}
+        filas=filas.concat(data||[])
+        if(!data||data.length<1000)return{data:filas,error:null}
+      }
+    }
+    const[{data,error},{data:telas}]=await Promise.all([
+      todo(()=>sb.schema('costos').from('precio_articulo')
+        .select('articulo_id,temporada_id,temporada,codigo,descripcion,costo,precio_venta,es_a_mano,precio_criterio,es_criterio_a_mano,precio_greguera,precio_balbi,precio_sucati')),
+      // Telas de cada artículo, para poder buscar también por nombre de tela
+      todo(()=>sb.schema('costos').from('articulo_telas').select('articulo_id,precios_tela(nombre)')),
+    ])
     if(!montado.current)return
+    const telasDe={}
+    for(const t of telas||[]){
+      const n=t.precios_tela?.nombre
+      if(!n)continue
+      const l=telasDe[t.articulo_id]||(telasDe[t.articulo_id]=[])
+      if(!l.includes(n))l.push(n)
+    }
     if(!error&&data?.length){
-      setIndice(data.map(x=>({...x,id:x.articulo_id})).sort(porCodigo))
+      setIndice(data.map(x=>({...x,id:x.articulo_id,telas:telasDe[x.articulo_id]||[]})).sort(porCodigo))
       return
     }
     const{data:d2}=await sb.schema('costos').from('articulos').select('id,temporada_id,codigo,descripcion')
-    if(montado.current)setIndice((d2||[]).sort(porCodigo))
+    if(montado.current)setIndice((d2||[]).map(x=>({...x,telas:telasDe[x.id]||[]})).sort(porCodigo))
   },[])
 
   useEffect(()=>{cargarIndice()},[cargarIndice])
